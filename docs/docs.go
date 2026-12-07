@@ -2214,6 +2214,9 @@ const docTemplate = `{
         "domain.Policy": {
             "type": "object",
             "properties": {
+                "action_code": {
+                    "type": "string"
+                },
                 "action_id": {
                     "type": "integer"
                 },
@@ -2230,6 +2233,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "resource_code": {
                     "type": "string"
                 },
                 "resource_id": {
@@ -2816,6 +2822,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/domain.Permission"
                     }
                 },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.UserPolicyResponse"
+                    }
+                },
                 "role": {
                     "$ref": "#/definitions/dto.RoleResponse"
                 },
@@ -2841,6 +2853,38 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "dto.UserPolicyResponse": {
+            "type": "object",
+            "properties": {
+                "action_code": {
+                    "type": "string"
+                },
+                "action_id": {
+                    "type": "integer"
+                },
+                "action_name": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "resource_code": {
+                    "type": "string"
+                },
+                "resource_id": {
+                    "type": "integer"
+                },
+                "resource_name": {
+                    "type": "string"
                 }
             }
         },

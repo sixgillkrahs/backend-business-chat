@@ -45,7 +45,9 @@ type Policy struct {
 	ActionID     int       `json:"action_id" db:"action_id"`
 	ResourceID   int       `json:"resource_id" db:"resource_id"`
 	ActionName   string    `json:"action_name" db:"-"`
+	ActionCode   string    `json:"action_code,omitempty" db:"-"`
 	ResourceName string    `json:"resource_name" db:"-"`
+	ResourceCode string    `json:"resource_code,omitempty" db:"-"`
 	CreatedAt    time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at" db:"updated_at"`
 }

@@ -154,15 +154,76 @@ func (r *roleRepository) GetRoleById(ctx context.Context, id int) (*domain.Role,
 	defer rows.Close()
 
 	perms := make([]domain.Permission, 0)
+	permIDs := make([]int, 0)
+	permMap := make(map[int]int)
 	for rows.Next() {
 		var p domain.Permission
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan permission in role: %w", err)
 		}
+		p.Policies = make([]domain.Policy, 0)
+		permMap[p.ID] = len(perms)
 		perms = append(perms, p)
+		permIDs = append(permIDs, p.ID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	if len(permIDs) > 0 {
+		queryPolicies := `
+			SELECT
+				pp.permission_id,
+				p.id,
+				p.name,
+				COALESCE(p.description, ''),
+				p.action_id,
+				p.resource_id,
+				COALESCE(a.name, '') AS action_name,
+				COALESCE(a.code, '') AS action_code,
+				COALESCE(r.name, '') AS resource_name,
+				COALESCE(r.code, '') AS resource_code,
+				COALESCE(p.created_at, CURRENT_TIMESTAMP),
+				COALESCE(p.updated_at, p.created_at, CURRENT_TIMESTAMP)
+			FROM permission_policies pp
+			JOIN policies p ON pp.policy_id = p.id
+			LEFT JOIN actions a ON p.action_id = a.id
+			LEFT JOIN resources r ON p.resource_id = r.id
+			WHERE pp.permission_id = ANY($1)
+			ORDER BY pp.permission_id ASC, p.id ASC
+		`
+		pRows, err := r.db.Pool.Query(ctx, queryPolicies, permIDs)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query policies for role permissions: %w", err)
+		}
+		defer pRows.Close()
+
+		for pRows.Next() {
+			var permID int
+			var pol domain.Policy
+			if err := pRows.Scan(
+				&permID,
+				&pol.ID,
+				&pol.Name,
+				&pol.Description,
+				&pol.ActionID,
+				&pol.ResourceID,
+				&pol.ActionName,
+				&pol.ActionCode,
+				&pol.ResourceName,
+				&pol.ResourceCode,
+				&pol.CreatedAt,
+				&pol.UpdatedAt,
+			); err != nil {
+				return nil, fmt.Errorf("failed to scan policy in role: %w", err)
+			}
+			if idx, ok := permMap[permID]; ok {
+				perms[idx].Policies = append(perms[idx].Policies, pol)
+			}
+		}
+		if err := pRows.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	role.Permissions = perms

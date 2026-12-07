@@ -33,21 +33,18 @@ func (r *userRepository) CreateWithAuth(ctx context.Context, user *domain.User, 
 
 	insertUserQuery := `
 		INSERT INTO users (
-			username, email, full_name, avatar_url, phone_number, address,
+			email, full_name, avatar_url, phone_number, address,
 			role_id, created_by, updated_by, created_at, updated_at, is_active, is_deleted
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, created_at, updated_at
 	`
 	err = tx.QueryRow(ctx, insertUserQuery,
-		user.Username, user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
+		user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
 		user.RoleID, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt, user.IsActive, user.IsDeleted,
 	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			if strings.Contains(pgErr.ConstraintName, "username") {
-				return domain.ErrUsernameDuplicate
-			}
 			if strings.Contains(pgErr.ConstraintName, "email") {
 				return domain.ErrEmailDuplicate
 			}
@@ -98,21 +95,18 @@ func (r *userRepository) CreateWithAuth(ctx context.Context, user *domain.User, 
 func (r *userRepository) Create(ctx context.Context, user *domain.User) error {
 	query := `
 		INSERT INTO users (
-			username, email, full_name, avatar_url, phone_number, address,
+			email, full_name, avatar_url, phone_number, address,
 			role_id, created_by, updated_by, created_at, updated_at, is_active, is_deleted
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, created_at, updated_at
 	`
 	err := r.db.Pool.QueryRow(ctx, query,
-		user.Username, user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
+		user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
 		user.RoleID, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt, user.IsActive, user.IsDeleted,
 	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			if strings.Contains(pgErr.ConstraintName, "username") {
-				return domain.ErrUsernameDuplicate
-			}
 			if strings.Contains(pgErr.ConstraintName, "email") {
 				return domain.ErrEmailDuplicate
 			}
@@ -124,14 +118,22 @@ func (r *userRepository) Create(ctx context.Context, user *domain.User) error {
 
 func (r *userRepository) FindByID(ctx context.Context, id int) (*domain.User, error) {
 	query := `
-		SELECT u.id, u.username, u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
-		       COALESCE(u.address, ''), u.role_id, u.is_active, u.is_deleted, u.created_by, u.updated_by,
-		       u.deleted_by, u.created_at, u.updated_at, u.deleted_at,
+		SELECT u.id, COALESCE(a.username, ''), u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
+		       COALESCE(u.address, ''), COALESCE(u.role_id, a.role_id), COALESCE(u.is_active, true), COALESCE(u.is_deleted, false),
+		       COALESCE(u.created_by, ''), COALESCE(u.updated_by, ''), u.deleted_by,
+		       COALESCE(u.created_at, CURRENT_TIMESTAMP), COALESCE(u.updated_at, u.created_at, CURRENT_TIMESTAMP), u.deleted_at,
 		       r.id, COALESCE(r.name, ''), COALESCE(r.description, ''), COALESCE(r.isactive, false), COALESCE(r.issystem, false),
 		       r.created_at, r.updated_at
 		FROM users u
-		LEFT JOIN roles r ON u.role_id = r.id
-		WHERE u.id = $1 AND u.is_deleted = false
+		LEFT JOIN LATERAL (
+			SELECT username, role_id
+			FROM auths
+			WHERE user_id = u.id AND COALESCE(is_deleted, false) = false
+			ORDER BY created_at DESC
+			LIMIT 1
+		) a ON true
+		LEFT JOIN roles r ON COALESCE(u.role_id, a.role_id) = r.id
+		WHERE u.id = $1 AND COALESCE(u.is_deleted, false) = false
 	`
 	var u domain.User
 	var rID *int
@@ -176,11 +178,14 @@ func (r *userRepository) FindByID(ctx context.Context, id int) (*domain.User, er
 
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*domain.User, error) {
 	query := `
-		SELECT u.id, u.username, u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
-		       COALESCE(u.address, ''), u.role_id, u.is_active, u.is_deleted, u.created_by, u.updated_by,
-		       u.deleted_by, u.created_at, u.updated_at, u.deleted_at
+		SELECT u.id, a.username, u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
+		       COALESCE(u.address, ''), COALESCE(u.role_id, a.role_id), COALESCE(u.is_active, true), COALESCE(u.is_deleted, false),
+		       COALESCE(u.created_by, ''), COALESCE(u.updated_by, ''), u.deleted_by,
+		       COALESCE(u.created_at, CURRENT_TIMESTAMP), COALESCE(u.updated_at, u.created_at, CURRENT_TIMESTAMP), u.deleted_at
 		FROM users u
-		WHERE u.username = $1 AND u.is_deleted = false
+		INNER JOIN auths a ON a.user_id = u.id AND COALESCE(a.is_deleted, false) = false
+		WHERE a.username = $1 AND COALESCE(u.is_deleted, false) = false
+		LIMIT 1
 	`
 	var u domain.User
 	err := r.db.Pool.QueryRow(ctx, query, username).Scan(
@@ -199,11 +204,19 @@ func (r *userRepository) FindByUsername(ctx context.Context, username string) (*
 
 func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
-		SELECT u.id, u.username, u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
-		       COALESCE(u.address, ''), u.role_id, u.is_active, u.is_deleted, u.created_by, u.updated_by,
-		       u.deleted_by, u.created_at, u.updated_at, u.deleted_at
+		SELECT u.id, COALESCE(a.username, ''), u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
+		       COALESCE(u.address, ''), COALESCE(u.role_id, a.role_id), COALESCE(u.is_active, true), COALESCE(u.is_deleted, false),
+		       COALESCE(u.created_by, ''), COALESCE(u.updated_by, ''), u.deleted_by,
+		       COALESCE(u.created_at, CURRENT_TIMESTAMP), COALESCE(u.updated_at, u.created_at, CURRENT_TIMESTAMP), u.deleted_at
 		FROM users u
-		WHERE u.email = $1 AND u.is_deleted = false
+		LEFT JOIN LATERAL (
+			SELECT username, role_id
+			FROM auths
+			WHERE user_id = u.id AND COALESCE(is_deleted, false) = false
+			ORDER BY created_at DESC
+			LIMIT 1
+		) a ON true
+		WHERE u.email = $1 AND COALESCE(u.is_deleted, false) = false
 	`
 	var u domain.User
 	err := r.db.Pool.QueryRow(ctx, query, email).Scan(
@@ -229,20 +242,17 @@ func (r *userRepository) Update(ctx context.Context, user *domain.User) error {
 
 	updateUserQuery := `
 		UPDATE users
-		SET username = $1, email = $2, full_name = $3, avatar_url = $4, phone_number = $5, address = $6,
-		    role_id = $7, is_active = $8, updated_by = $9, updated_at = $10
-		WHERE id = $11 AND is_deleted = false
+		SET email = $1, full_name = $2, avatar_url = $3, phone_number = $4, address = $5,
+		    role_id = $6, is_active = $7, updated_by = $8, updated_at = $9
+		WHERE id = $10 AND COALESCE(is_deleted, false) = false
 	`
 	cmdTag, err := tx.Exec(ctx, updateUserQuery,
-		user.Username, user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
+		user.Email, user.FullName, user.AvatarURL, user.PhoneNumber, user.Address,
 		user.RoleID, user.IsActive, user.UpdatedBy, user.UpdatedAt, user.ID,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			if strings.Contains(pgErr.ConstraintName, "username") {
-				return domain.ErrUsernameDuplicate
-			}
 			if strings.Contains(pgErr.ConstraintName, "email") {
 				return domain.ErrEmailDuplicate
 			}
@@ -260,7 +270,7 @@ func (r *userRepository) Update(ctx context.Context, user *domain.User) error {
 	updateAuthQuery := `
 		UPDATE auths
 		SET username = $1, role_id = $2, is_active = $3, updated_by = $4, updated_at = $5
-		WHERE user_id = $6 AND is_deleted = false
+		WHERE user_id = $6 AND COALESCE(is_deleted, false) = false
 	`
 	_, err = tx.Exec(ctx, updateAuthQuery,
 		user.Username, roleID, user.IsActive, user.UpdatedBy, user.UpdatedAt, user.ID,
@@ -292,7 +302,7 @@ func (r *userRepository) Delete(ctx context.Context, id int, deletedBy string) e
 	userQuery := `
 		UPDATE users
 		SET is_deleted = true, deleted_by = $1, deleted_at = $2, updated_by = $1, updated_at = $2
-		WHERE id = $3 AND is_deleted = false
+		WHERE id = $3 AND COALESCE(is_deleted, false) = false
 	`
 	cmdTag, err := tx.Exec(ctx, userQuery, deletedBy, now, id)
 	if err != nil {
@@ -305,7 +315,7 @@ func (r *userRepository) Delete(ctx context.Context, id int, deletedBy string) e
 	authQuery := `
 		UPDATE auths
 		SET is_deleted = true, deleted_by = $1, deleted_at = $2, is_active = false, updated_by = $1, updated_at = $2
-		WHERE user_id = $3 AND is_deleted = false
+		WHERE user_id = $3 AND COALESCE(is_deleted, false) = false
 	`
 	if _, err := tx.Exec(ctx, authQuery, deletedBy, now, id); err != nil {
 		return fmt.Errorf("failed to soft delete auth credentials: %w", err)
@@ -323,12 +333,21 @@ func (r *userRepository) Count(ctx context.Context, search string) (int64, error
 
 	if search != "" {
 		query = `
-			SELECT COUNT(*) FROM users
-			WHERE is_deleted = false AND (username ILIKE $1 OR email ILIKE $1 OR full_name ILIKE $1)
+			SELECT COUNT(u.id)
+			FROM users u
+			LEFT JOIN LATERAL (
+				SELECT username
+				FROM auths
+				WHERE user_id = u.id AND COALESCE(is_deleted, false) = false
+				ORDER BY created_at DESC
+				LIMIT 1
+			) a ON true
+			WHERE COALESCE(u.is_deleted, false) = false
+			  AND (COALESCE(a.username, '') ILIKE $1 OR u.email ILIKE $1 OR u.full_name ILIKE $1)
 		`
 		args = []interface{}{"%" + search + "%"}
 	} else {
-		query = `SELECT COUNT(*) FROM users WHERE is_deleted = false`
+		query = `SELECT COUNT(*) FROM users WHERE COALESCE(is_deleted, false) = false`
 	}
 
 	var count int64
@@ -341,18 +360,26 @@ func (r *userRepository) GetUsersPaging(ctx context.Context, search string, offs
 	var args []interface{}
 
 	baseSelect := `
-		SELECT u.id, u.username, u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
-		       COALESCE(u.address, ''), u.role_id, u.is_active, u.is_deleted, u.created_by, u.updated_by,
-		       u.deleted_by, u.created_at, u.updated_at, u.deleted_at,
+		SELECT u.id, COALESCE(a.username, ''), u.email, u.full_name, COALESCE(u.avatar_url, ''), COALESCE(u.phone_number, ''),
+		       COALESCE(u.address, ''), COALESCE(u.role_id, a.role_id), COALESCE(u.is_active, true), COALESCE(u.is_deleted, false),
+		       COALESCE(u.created_by, ''), COALESCE(u.updated_by, ''), u.deleted_by,
+		       COALESCE(u.created_at, CURRENT_TIMESTAMP), COALESCE(u.updated_at, u.created_at, CURRENT_TIMESTAMP), u.deleted_at,
 		       r.id, COALESCE(r.name, ''), COALESCE(r.description, ''), COALESCE(r.isactive, false), COALESCE(r.issystem, false),
 		       r.created_at, r.updated_at
 		FROM users u
-		LEFT JOIN roles r ON u.role_id = r.id
-		WHERE u.is_deleted = false
+		LEFT JOIN LATERAL (
+			SELECT username, role_id
+			FROM auths
+			WHERE user_id = u.id AND COALESCE(is_deleted, false) = false
+			ORDER BY created_at DESC
+			LIMIT 1
+		) a ON true
+		LEFT JOIN roles r ON COALESCE(u.role_id, a.role_id) = r.id
+		WHERE COALESCE(u.is_deleted, false) = false
 	`
 	if search != "" {
 		query = baseSelect + `
-			AND (u.username ILIKE $1 OR u.email ILIKE $1 OR u.full_name ILIKE $1)
+			AND (COALESCE(a.username, '') ILIKE $1 OR u.email ILIKE $1 OR u.full_name ILIKE $1)
 			ORDER BY u.id ASC
 			LIMIT $2 OFFSET $3
 		`

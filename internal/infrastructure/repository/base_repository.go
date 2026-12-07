@@ -2,13 +2,85 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sixgillkrahs/backend-business-chat/internal/infrastructure/database"
 )
+
+var timeType = reflect.TypeOf(time.Time{})
+
+// buildScanDestinations creates NULL-safe scan targets for non-pointer struct fields
+// and returns a callback to copy scanned values back onto the struct.
+func buildScanDestinations(val reflect.Value, fieldIndexes []int) ([]interface{}, func()) {
+	scanDest := make([]interface{}, len(fieldIndexes))
+	var applyFns []func()
+
+	for idx, fieldIdx := range fieldIndexes {
+		f := val.Field(fieldIdx)
+		switch {
+		case f.Kind() == reflect.String:
+			ns := &sql.NullString{}
+			scanDest[idx] = ns
+			field := f
+			applyFns = append(applyFns, func() {
+				if ns.Valid {
+					field.SetString(ns.String)
+				} else {
+					field.SetString("")
+				}
+			})
+		case f.Kind() == reflect.Bool:
+			nb := &sql.NullBool{}
+			scanDest[idx] = nb
+			field := f
+			applyFns = append(applyFns, func() {
+				if nb.Valid {
+					field.SetBool(nb.Bool)
+				}
+			})
+		case f.Kind() == reflect.Int || f.Kind() == reflect.Int8 || f.Kind() == reflect.Int16 || f.Kind() == reflect.Int32 || f.Kind() == reflect.Int64:
+			ni := &sql.NullInt64{}
+			scanDest[idx] = ni
+			field := f
+			applyFns = append(applyFns, func() {
+				if ni.Valid {
+					field.SetInt(ni.Int64)
+				}
+			})
+		case f.Kind() == reflect.Float32 || f.Kind() == reflect.Float64:
+			nf := &sql.NullFloat64{}
+			scanDest[idx] = nf
+			field := f
+			applyFns = append(applyFns, func() {
+				if nf.Valid {
+					field.SetFloat(nf.Float64)
+				}
+			})
+		case f.Type() == timeType:
+			nt := &sql.NullTime{}
+			scanDest[idx] = nt
+			field := f
+			applyFns = append(applyFns, func() {
+				if nt.Valid {
+					field.Set(reflect.ValueOf(nt.Time))
+				}
+			})
+		default:
+			scanDest[idx] = f.Addr().Interface()
+		}
+	}
+
+	return scanDest, func() {
+		for _, fn := range applyFns {
+			fn()
+		}
+	}
+}
 
 type baseRepository[T any] struct {
 	db *database.PostgresDB
@@ -85,14 +157,12 @@ func (r *baseRepository[T]) GetAll(ctx context.Context, model T) ([]T, error) {
 		var item T
 		val := reflect.ValueOf(&item).Elem()
 
-		scanDest := make([]interface{}, len(columns))
-		for idx, fieldIdx := range fieldIndexes {
-			scanDest[idx] = val.Field(fieldIdx).Addr().Interface()
-		}
+		scanDest, applyScan := buildScanDestinations(val, fieldIndexes)
 
 		if err := rows.Scan(scanDest...); err != nil {
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}
+		applyScan()
 		results = append(results, item)
 	}
 
@@ -196,10 +266,7 @@ func (r *baseRepository[T]) FindByID(ctx context.Context, id int64) (*T, error) 
 
 	query := fmt.Sprintf("SELECT %s FROM %s WHERE id = $1", strings.Join(columns, ", "), tableName)
 
-	scanDest := make([]interface{}, len(columns))
-	for idx, fieldIdx := range fieldIndexes {
-		scanDest[idx] = val.Field(fieldIdx).Addr().Interface()
-	}
+	scanDest, applyScan := buildScanDestinations(val, fieldIndexes)
 
 	err := r.db.Pool.QueryRow(ctx, query, id).Scan(scanDest...)
 	if err != nil {
@@ -208,6 +275,7 @@ func (r *baseRepository[T]) FindByID(ctx context.Context, id int64) (*T, error) 
 		}
 		return nil, fmt.Errorf("failed to retrieve record by id: %w", err)
 	}
+	applyScan()
 
 	return &item, nil
 }
@@ -247,10 +315,7 @@ func (r *baseRepository[T]) FindOneByField(ctx context.Context, fieldName string
 
 	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = $1", strings.Join(columns, ", "), tableName, fieldName)
 
-	scanDest := make([]interface{}, len(columns))
-	for idx, fieldIdx := range fieldIndexes {
-		scanDest[idx] = val.Field(fieldIdx).Addr().Interface()
-	}
+	scanDest, applyScan := buildScanDestinations(val, fieldIndexes)
 
 	err := r.db.Pool.QueryRow(ctx, query, fieldValue).Scan(scanDest...)
 	if err != nil {
@@ -259,6 +324,7 @@ func (r *baseRepository[T]) FindOneByField(ctx context.Context, fieldName string
 		}
 		return nil, fmt.Errorf("failed to retrieve record by %s: %w", fieldName, err)
 	}
+	applyScan()
 
 	return &item, nil
 }
@@ -402,14 +468,12 @@ func (r *baseRepository[T]) GetPage(ctx context.Context, model T, offset, limit 
 		var item T
 		val := reflect.ValueOf(&item).Elem()
 
-		scanDest := make([]interface{}, len(columns))
-		for idx, fieldIdx := range fieldIndexes {
-			scanDest[idx] = val.Field(fieldIdx).Addr().Interface()
-		}
+		scanDest, applyScan := buildScanDestinations(val, fieldIndexes)
 
 		if err := rows.Scan(scanDest...); err != nil {
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}
+		applyScan()
 		results = append(results, item)
 	}
 

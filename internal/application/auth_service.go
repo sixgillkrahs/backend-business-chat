@@ -227,6 +227,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, tokenStr string, lang st
 func (s *AuthService) generateLoginResponse(ctx context.Context, auth *domain.Auth, user *domain.User, ip string) (*dto.LoginResponse, error) {
 	var userResp *dto.UserLoginResponse
 	var permissions []domain.Permission
+	policies := make([]dto.UserPolicyResponse, 0)
 	var roleResp *dto.RoleResponse
 
 	if user != nil {
@@ -250,12 +251,41 @@ func (s *AuthService) generateLoginResponse(ctx context.Context, auth *domain.Au
 			if !role.IsActive {
 				return nil, domain.ErrRoleLocked
 			}
+			permIDs := make([]int, 0, len(role.Permissions))
+			seenPolicies := make(map[int]struct{})
+			for _, perm := range role.Permissions {
+				permIDs = append(permIDs, perm.ID)
+				for _, pol := range perm.Policies {
+					if _, exists := seenPolicies[pol.ID]; exists {
+						continue
+					}
+					seenPolicies[pol.ID] = struct{}{}
+					policyCode := ""
+					if pol.ResourceCode != "" && pol.ActionCode != "" {
+						policyCode = pol.ResourceCode + ":" + pol.ActionCode
+					} else if pol.ResourceName != "" && pol.ActionName != "" {
+						policyCode = pol.ResourceName + ":" + pol.ActionName
+					}
+					policies = append(policies, dto.UserPolicyResponse{
+						ID:           pol.ID,
+						Name:         pol.Name,
+						ActionID:     pol.ActionID,
+						ActionCode:   pol.ActionCode,
+						ActionName:   pol.ActionName,
+						ResourceID:   pol.ResourceID,
+						ResourceCode: pol.ResourceCode,
+						ResourceName: pol.ResourceName,
+						Code:         policyCode,
+					})
+				}
+			}
 			roleResp = &dto.RoleResponse{
-				ID:          role.ID,
-				Name:        role.Name,
-				Description: role.Description,
-				IsActive:    role.IsActive,
-				IsSystem:    role.IsSystem,
+				ID:            role.ID,
+				Name:          role.Name,
+				Description:   role.Description,
+				IsActive:      role.IsActive,
+				IsSystem:      role.IsSystem,
+				PermissionIDs: permIDs,
 			}
 			permissions = role.Permissions
 		}
@@ -264,6 +294,7 @@ func (s *AuthService) generateLoginResponse(ctx context.Context, auth *domain.Au
 	if userResp != nil {
 		userResp.Role = roleResp
 		userResp.Permissions = permissions
+		userResp.Policies = policies
 	}
 
 	duration := 15 * time.Minute

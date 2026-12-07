@@ -892,7 +892,48 @@ func TestLogin_Success(t *testing.T) {
 		IsActive: true,
 		IsSystem: true,
 		Permissions: []domain.Permission{
-			{ID: 1, Name: "USER_READ"},
+			{
+				ID:   1,
+				Name: "USER_READ",
+				Policies: []domain.Policy{
+					{
+						ID:           10,
+						Name:         "Xem người dùng",
+						ActionID:     1,
+						ActionCode:   "READ",
+						ActionName:   "Xem",
+						ResourceID:   1,
+						ResourceCode: "USER_MANAGEMENT",
+						ResourceName: "Quản lý người dùng",
+					},
+					{
+						ID:           11,
+						Name:         "Tạo người dùng",
+						ActionID:     2,
+						ActionCode:   "CREATE",
+						ActionName:   "Tạo",
+						ResourceID:   1,
+						ResourceCode: "USER_MANAGEMENT",
+						ResourceName: "Quản lý người dùng",
+					},
+				},
+			},
+			{
+				ID:   2,
+				Name: "USER_DUPLICATE_POLICY",
+				Policies: []domain.Policy{
+					{
+						ID:           10,
+						Name:         "Xem người dùng",
+						ActionID:     1,
+						ActionCode:   "READ",
+						ActionName:   "Xem",
+						ResourceID:   1,
+						ResourceCode: "USER_MANAGEMENT",
+						ResourceName: "Quản lý người dùng",
+					},
+				},
+			},
 		},
 	}
 
@@ -926,8 +967,17 @@ func TestLogin_Success(t *testing.T) {
 	if resp.User.Role == nil || resp.User.Role.Name != "Admin" {
 		t.Errorf("expected User.Role.Name 'Admin'")
 	}
-	if len(resp.User.Permissions) != 1 {
-		t.Errorf("expected 1 permission, got %d", len(resp.User.Permissions))
+	if len(resp.User.Permissions) != 2 {
+		t.Errorf("expected 2 permissions, got %d", len(resp.User.Permissions))
+	}
+	if len(resp.User.Policies) != 2 {
+		t.Fatalf("expected 2 deduplicated policies, got %d", len(resp.User.Policies))
+	}
+	if resp.User.Policies[0].Code != "USER_MANAGEMENT:READ" {
+		t.Errorf("expected first policy code 'USER_MANAGEMENT:READ', got %q", resp.User.Policies[0].Code)
+	}
+	if resp.User.Policies[1].Code != "USER_MANAGEMENT:CREATE" {
+		t.Errorf("expected second policy code 'USER_MANAGEMENT:CREATE', got %q", resp.User.Policies[1].Code)
 	}
 }
 
@@ -1065,6 +1115,9 @@ func TestRefreshToken_Success(t *testing.T) {
 	}
 	if len(resp.User.Permissions) != 1 {
 		t.Errorf("expected 1 permission, got %d", len(resp.User.Permissions))
+	}
+	if resp.User.Policies == nil {
+		t.Errorf("expected non-nil policies slice")
 	}
 }
 
