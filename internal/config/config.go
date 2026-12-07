@@ -4,6 +4,23 @@ type Config struct {
 	Server   ServerConfig   `mapstructure:"server"`
 	Postgres PostgresConfig `mapstructure:"postgres"`
 	Redis    RedisConfig    `mapstructure:"redis"`
+	OAuth    OAuthConfig    `mapstructure:"oauth"`
+}
+
+type OAuthConfig struct {
+	GitHub GitHubOAuthConfig `mapstructure:"github"`
+}
+
+type GitHubOAuthConfig struct {
+	ClientID     string `mapstructure:"clientId"`
+	ClientSecret string `mapstructure:"clientSecret"`
+	RedirectURI  string `mapstructure:"redirectUri"`
+	Scopes       string `mapstructure:"scopes"`
+}
+
+type JWT struct {
+	SecretKey string `mapstructure:"secretKey"`
+	Duration  int64  `mapstructure:"duration"`
 }
 
 type ServerConfig struct {
@@ -11,6 +28,7 @@ type ServerConfig struct {
 	Mode string     `mapstructure:"mode" validate:"required,oneof=debug release test"`
 	Env  string     `mapstructure:"env" validate:"required,oneof=develop production test"`
 	Cors CorsConfig `mapstructure:"cors"`
+	Jwt  JWT        `mapstructure:"jwt"`
 }
 
 type CorsConfig struct {
