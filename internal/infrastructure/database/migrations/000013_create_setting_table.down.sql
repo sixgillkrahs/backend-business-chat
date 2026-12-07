@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS settings;
+DROP TYPE IF EXISTS language_code;

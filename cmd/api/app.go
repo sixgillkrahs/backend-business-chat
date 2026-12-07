@@ -44,8 +44,9 @@ func SetupRouter(cfg *config.Config, db *database.PostgresDB) *gin.Engine {
 		roleRepo := repository.NewRoleRepository(db)
 		userRepo := repository.NewUserRepository(db)
 		oauthRepo := repository.NewOAuthRepository(db)
+		settingRepo := repository.NewSettingRepository(db)
 		authService := application.NewAuthService(cfg, actionRepo, authRepo, resourcesRepo, policyRepo, permissionRepo, roleRepo, userRepo, oauthRepo)
-		settingService := application.NewSettingService(cfg)
+		settingService := application.NewSettingService(cfg, settingRepo)
 
 		// Auto-initialize default resources on app startup
 		if err := authService.InitDefaultResources(context.Background()); err != nil {

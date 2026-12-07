@@ -18,5 +18,6 @@ func SettingRoutes(r *gin.RouterGroup, settingHandler handlers.SettingHandler) {
 			// setting
 			authProtected.GET("", settingHandler.GetSetting)
 		}
+		api.POST("", settingHandler.CreateSetting)
 	}
 }
